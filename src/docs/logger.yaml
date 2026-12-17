@@ -7,7 +7,8 @@ paths:
       summary: Probar los niveles del logger
       description: '**Herramienta interna de validación, no es una funcionalidad de negocio.** Genera un log de
         cada nivel (debug, http, info, warning, error y fatal) para comprobar que el logger funciona: en consola
-        aparecen según el entorno y en `logs/error-AAAA-MM-DD.log` quedan solo `error` y `fatal`.
+        aparecen según el entorno y en `logs/error.log` quedan solo `error` y `fatal` (`logs/combined.log` guarda
+        toda la actividad).
 
 
         **Herramienta de desarrollo: no está disponible en producción** (`NODE_ENV=production`): allí responde `404

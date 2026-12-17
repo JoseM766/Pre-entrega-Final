@@ -24,21 +24,43 @@ const swaggerOptions = {
     servers: [
       {
         url: config.apiBaseUrl,
-        description: config.apiBaseUrl === `http://localhost:${config.port}` ? "Servidor local" : "Servidor de la API",
+        description:
+          config.apiBaseUrl === `http://localhost:${config.port}`
+            ? "Servidor local"
+            : "Servidor de la API",
       },
     ],
     tags: [
-      { name: "Sessions", description: "Registro, login y sesión (cookie con JWT)" },
+      {
+        name: "Sessions",
+        description: "Registro, login y sesión (cookie con JWT)",
+      },
       { name: "Users", description: "Consulta de usuarios (solo admin)" },
       { name: "Products", description: "Catálogo de productos" },
       { name: "Orders", description: "Pedidos de los clientes" },
-      { name: "Deliveries", description: "Entregas: asignación de pedidos a repartidores y seguimiento" },
-      { name: "Mocks", description: "Datos simulados y carga de datos de prueba (solo fuera de producción)" },
-      { name: "Logger", description: "Herramienta interna para validar el logger (no es funcionalidad de negocio; solo fuera de producción)" },
-      { name: "Health", description: "Health check: estado de la API, entorno, uptime y base de datos" },
+      {
+        name: "Deliveries",
+        description:
+          "Entregas: asignación de pedidos a repartidores y seguimiento",
+      },
+      {
+        name: "Mocks",
+        description:
+          "Datos simulados y carga de datos de prueba (solo fuera de producción)",
+      },
+      {
+        name: "Logger",
+        description:
+          "Herramienta interna para validar el logger (no es funcionalidad de negocio; solo fuera de producción)",
+      },
+      {
+        name: "Health",
+        description:
+          "Health check: estado de la API, entorno, uptime y base de datos",
+      },
     ],
   },
-  apis: [path.join(docsDir, "*.yaml")],
+  apis: [path.join(docsDir, "*.yaml").replace(/\\/g, "/")],
 };
 
 export const swaggerSpecs = swaggerJSDoc(swaggerOptions);

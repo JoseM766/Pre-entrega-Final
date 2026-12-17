@@ -6,12 +6,13 @@ import {
   createCustomer,
   createDriver,
   createOrder,
+  createDelivery,
   validOrderBody,
   VALID_ORDER_TOTAL,
   NON_EXISTENT_ID,
 } from "./helpers/factories.js";
 import { expectError, expectOrder, expectPage } from "./helpers/assertions.js";
-import { ORDER_STATUS, DELIVERY_PRIORITY } from "../src/constants/index.js";
+import { ORDER_STATUS, DELIVERY_STATUS, DELIVERY_PRIORITY } from "../src/constants/index.js";
 
 describe("Orders", () => {
   describe("POST /api/orders", () => {
@@ -226,6 +227,94 @@ describe("Orders", () => {
       const customer = await createCustomer();
       const res = await request(app).get("/api/orders/zzz").set("Cookie", customer.cookie);
       expectError(res, 404, "ORDER_NOT_FOUND");
+    });
+  });
+
+  describe("GET /api/orders/:id/tracking (seguimiento)", () => {
+    const tracking = (cookie, orderId) => request(app).get(`/api/orders/${orderId}/tracking`).set("Cookie", cookie);
+
+    it("200: un pedido recién creado muestra su estado, sin entrega, y un solo evento en la línea de tiempo", async () => {
+      const customer = await createCustomer();
+      const order = await createOrder(customer);
+
+      const res = await tracking(customer.cookie, order.id);
+
+      expect(res.status).to.equal(200);
+      expect(res.body.status).to.equal("success");
+      expect(res.body.payload).to.have.all.keys("orderId", "status", "priority", "deliveryAddress", "delivery", "history");
+      expect(res.body.payload).to.include({ orderId: order.id, status: ORDER_STATUS.CREATED, priority: DELIVERY_PRIORITY.HIGH, deliveryAddress: "Av. Maipú 1234, Olivos" });
+      expect(res.body.payload.delivery).to.equal(null);
+      expect(res.body.payload.history).to.have.lengthOf(1);
+      expect(res.body.payload.history[0]).to.have.all.keys("status", "at");
+      expect(res.body.payload.history[0].status).to.equal(ORDER_STATUS.CREATED);
+      expect(new Date(res.body.payload.history[0].at).toString()).to.not.equal("Invalid Date");
+    });
+
+    it("la línea de tiempo registra cada cambio de estado, en orden, hasta la entrega", async () => {
+      const admin = await createAdmin();
+      const customer = await createCustomer();
+      const driver = await createDriver();
+      const order = await createOrder(customer);
+      const delivery = await createDelivery(admin, order.id, driver.id);
+
+      const assigned = await tracking(customer.cookie, order.id);
+      expect(assigned.body.payload.status).to.equal(ORDER_STATUS.ASSIGNED);
+      expect(assigned.body.payload.delivery).to.deep.equal({ id: delivery.id, status: DELIVERY_STATUS.ASSIGNED });
+
+      for (const status of [DELIVERY_STATUS.PICKED_UP, DELIVERY_STATUS.IN_TRANSIT, DELIVERY_STATUS.DELIVERED]) {
+        await request(app).patch(`/api/deliveries/${delivery.id}/status`).set("Cookie", driver.cookie).send({ status });
+      }
+
+      const res = await tracking(customer.cookie, order.id);
+      const { history } = res.body.payload;
+
+      expect(res.body.payload.status).to.equal(ORDER_STATUS.DELIVERED);
+      expect(res.body.payload.delivery.status).to.equal(DELIVERY_STATUS.DELIVERED);
+      expect(history.map((event) => event.status)).to.deep.equal(["created", "assigned", "picked_up", "in_transit", "delivered"]);
+      const times = history.map((event) => new Date(event.at).getTime());
+      expect([...times].sort((a, b) => a - b)).to.deep.equal(times); // del más viejo al más nuevo
+    });
+
+    it("no expone quién es el repartidor", async () => {
+      const admin = await createAdmin();
+      const customer = await createCustomer();
+      const driver = await createDriver();
+      const order = await createOrder(customer);
+      await createDelivery(admin, order.id, driver.id);
+
+      const res = await tracking(customer.cookie, order.id);
+
+      expect(JSON.stringify(res.body)).to.not.include(driver.id);
+    });
+
+    it("200: el admin puede ver el seguimiento de cualquier pedido", async () => {
+      const admin = await createAdmin();
+      const order = await createOrder(await createCustomer());
+
+      const res = await tracking(admin.cookie, order.id);
+
+      expect(res.status).to.equal(200);
+      expect(res.body.payload.orderId).to.equal(order.id);
+    });
+
+    it("401 UNAUTHORIZED sin sesión", async () => {
+      expectError(await request(app).get(`/api/orders/${NON_EXISTENT_ID}/tracking`), 401, "UNAUTHORIZED");
+    });
+
+    it("403 FORBIDDEN si el pedido es de otro cliente", async () => {
+      const order = await createOrder(await createCustomer());
+      const other = await createCustomer();
+      expectError(await tracking(other.cookie, order.id), 403, "FORBIDDEN");
+    });
+
+    it("403 FORBIDDEN si es un repartidor", async () => {
+      const driver = await createDriver();
+      expectError(await tracking(driver.cookie, NON_EXISTENT_ID), 403, "FORBIDDEN");
+    });
+
+    it("404 ORDER_NOT_FOUND si el pedido no existe", async () => {
+      const customer = await createCustomer();
+      expectError(await tracking(customer.cookie, NON_EXISTENT_ID), 404, "ORDER_NOT_FOUND");
     });
   });
 });

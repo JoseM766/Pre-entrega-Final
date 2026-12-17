@@ -1,6 +1,6 @@
 // Los imports son dinámicos a propósito: el logger depende de la configuración, así que si la
 // configuración es inválida (falta una variable) todavía no existe un logger. Ese es el único
-// caso del proyecto que sale por console.error; todo lo demás usa el logger.
+// caso (y el aviso de error fatal al arrancar en producción, donde el logger no usa la consola) que sale por console.error; todo lo demás usa el logger.
 const loadConfig = async () => {
   try {
     const { config } = await import("./config/index.js");
@@ -19,6 +19,10 @@ const startServer = async () => {
 
   // Registra el error fatal, espera a que el logger termine de escribir y recién ahí corta el proceso.
   const exitWithFatal = async (message, error) => {
+    // En producción el logger no escribe en la consola (solo en archivos). Si el proceso muere al arrancar,
+    // el motivo tiene que verse igual en `docker logs`: por eso se imprime también en stderr.
+    if (config.isProduction) console.error(`[fatal] ${message}`);
+
     logger.fatal(message, { stack: error?.stack });
     await closeLogger();
     process.exit(1);

@@ -1,6 +1,22 @@
-# ShipNow API - imagen de producción
-# Imagen base: Node 22 (LTS), variante "slim" (Debian liviano; compatible con módulos nativos como bcrypt)
-FROM node:22-slim
+# ShipNow API - imagen de producción (multi-stage)
+#
+# Etapa 1 (deps):    instala SOLO las dependencias de producción.
+# Etapa 2 (runtime): imagen final, liviana: copia node_modules ya instalado + el código. No incluye la
+#                    caché de npm, los archivos del instalador, los tests ni ningún archivo de entorno.
+
+# ---------- Etapa 1: dependencias de producción ----------
+# Node 22 (LTS), variante "slim" (Debian liviano; compatible con módulos nativos como bcrypt)
+FROM node:22-slim AS deps
+
+WORKDIR /app
+
+# Primero solo los archivos de dependencias: Docker reutiliza esta capa mientras no cambien.
+# "npm ci" instala exactamente lo del lockfile y "--omit=dev" deja afuera mocha, chai, supertest, etc.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+# ---------- Etapa 2: imagen final ----------
+FROM node:22-slim AS runtime
 
 # Valores por defecto NO sensibles. Todo lo demás (base de datos, secretos) llega por variables de entorno.
 ENV NODE_ENV=production \
@@ -8,15 +24,12 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
-# 1) Dependencias primero: Docker reutiliza esta capa mientras no cambien package.json / package-lock.json.
-#    "npm ci" instala exactamente lo del lockfile y "--omit=dev" deja afuera mocha, chai, etc.
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
-# 2) Código de la aplicación. Solo "src": los tests, el .env y el resto no entran a la imagen.
+# Dependencias ya instaladas (etapa 1) + código de la aplicación. Solo "src": el resto no entra a la imagen.
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
 COPY src ./src
 
-# 3) Carpetas que genera la app (logs y archivos subidos), con permisos para el usuario sin privilegios.
+# Carpetas que genera la app (logs y archivos subidos), con permisos para el usuario sin privilegios.
 RUN mkdir -p logs uploads && chown node:node logs uploads
 
 # No ejecutar como root

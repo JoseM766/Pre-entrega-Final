@@ -8,6 +8,8 @@ import {
   runServerUntilExit,
   startServer,
   getFreePort,
+  waitForHealth,
+  readLog,
 } from "./helpers/child-process.js";
 
 // Estos tests ejecutan la app en procesos aparte, con NODE_ENV=production, para comprobar cómo se
@@ -151,11 +153,10 @@ describe("Producción", function () {
       const server = startServer(productionEnv({ PORT: String(port), MONGODB_URI: config.mongoUri }), cwd);
 
       try {
-        await server.waitFor("Servidor ShipNow escuchando");
         const base = `http://127.0.0.1:${port}`;
 
         // health check
-        const health = await fetch(`${base}/api/health`);
+        const health = await waitForHealth(port);
         const healthBody = await health.json();
         expect(health.status).to.equal(200);
         expect(healthBody).to.include({ status: "ok", environment: "production", database: "connected" });
@@ -181,7 +182,9 @@ describe("Producción", function () {
         server.child.kill("SIGTERM");
         const { code } = await server.exited;
         expect(code).to.equal(0);
-        expect(server.output.text).to.include("SIGTERM").and.include("Servidor detenido correctamente");
+        // en producción el logger escribe en archivos (no en la consola)
+        const combined = readLog(cwd, "combined.log");
+        expect(combined).to.include("SIGTERM").and.include("Servidor detenido correctamente");
       } finally {
         server.child.kill("SIGKILL");
       }
@@ -192,13 +195,14 @@ describe("Producción", function () {
       const server = startServer(productionEnv({ PORT: String(port), MONGODB_URI: config.mongoUri }), cwd);
 
       try {
-        await server.waitFor("Servidor ShipNow escuchando");
+        await waitForHealth(port);
         await fetch(`http://127.0.0.1:${port}/api/health`);
         await new Promise((resolve) => setTimeout(resolve, 300));
 
-        expect(server.output.text).to.include("[info]");
-        expect(server.output.text).to.not.include("[http]");
-        expect(server.output.text).to.not.include("[debug]");
+        const combined = readLog(cwd, "combined.log");
+        expect(combined).to.include("[info]").and.include("Servidor ShipNow escuchando");
+        expect(combined).to.not.include("[http]");
+        expect(combined).to.not.include("[debug]");
       } finally {
         server.child.kill("SIGKILL");
       }

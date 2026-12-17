@@ -444,3 +444,105 @@ paths:
                     status: error
                     error: UPLOAD_ERROR
                     message: No se pudo guardar el archivo
+  /api/orders/{id}/tracking:
+    get:
+      tags:
+      - Orders
+      summary: Seguimiento (tracking) de un pedido
+      description: Devuelve el estado actual del pedido, el estado de su entrega y la **línea de tiempo** con cada
+        cambio de estado y su fecha (`created` → `assigned` → `picked_up` → `in_transit` → `delivered`). Un `admin`
+        ve cualquier pedido; un `user` (cliente) solo los suyos.
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Id del pedido
+        schema:
+          type: string
+          example: 665f1c2e8f1b2a0012a4b3c1
+      responses:
+        '200':
+          description: Seguimiento del pedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderTrackingResponse'
+              example:
+                status: success
+                payload:
+                  orderId: 665f1c2e8f1b2a0012a4b3c1
+                  status: in_transit
+                  priority: high
+                  deliveryAddress: Av. Maipú 1234, Olivos
+                  delivery:
+                    id: 665f1c2e8f1b2a0012a4b3c9
+                    status: in_transit
+                  history:
+                  - status: created
+                    at: '2026-11-18T20:00:00.000Z'
+                  - status: assigned
+                    at: '2026-11-18T20:10:00.000Z'
+                  - status: picked_up
+                    at: '2026-11-18T20:30:00.000Z'
+                  - status: in_transit
+                    at: '2026-11-18T20:45:00.000Z'
+        '401':
+          description: 'No autenticado: UNAUTHORIZED'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                UNAUTHORIZED:
+                  summary: UNAUTHORIZED
+                  value:
+                    status: error
+                    error: UNAUTHORIZED
+                    message: No autenticado
+        '403':
+          description: 'Sin permisos: FORBIDDEN'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FORBIDDEN:
+                  summary: FORBIDDEN
+                  value:
+                    status: error
+                    error: FORBIDDEN
+                    message: No tenés permisos para realizar esta acción
+        '404':
+          description: 'Recurso inexistente: ORDER_NOT_FOUND'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ORDER_NOT_FOUND:
+                  summary: ORDER_NOT_FOUND
+                  value:
+                    status: error
+                    error: ORDER_NOT_FOUND
+                    message: El pedido no existe
+        '500':
+          description: 'Error interno: INTERNAL_SERVER_ERROR, DATABASE_ERROR'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                INTERNAL_SERVER_ERROR:
+                  summary: INTERNAL_SERVER_ERROR
+                  value:
+                    status: error
+                    error: INTERNAL_SERVER_ERROR
+                    message: Error interno del servidor
+                DATABASE_ERROR:
+                  summary: DATABASE_ERROR
+                  value:
+                    status: error
+                    error: DATABASE_ERROR
+                    message: Ocurrió un error con la base de datos

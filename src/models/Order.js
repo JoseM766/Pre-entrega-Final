@@ -11,12 +11,22 @@ const itemSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Cada cambio de estado del pedido queda registrado con su fecha: es lo que muestra el seguimiento (tracking).
+const statusHistorySchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: Object.values(ORDER_STATUS), required: true },
+    at: { type: Date, required: true, default: Date.now },
+  },
+  { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
   {
     customer: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     items: { type: [itemSchema], validate: (items) => items.length > 0 },
     deliveryAddress: { type: String, required: true, trim: true },
     total: { type: Number, required: true, min: 0 },
+    history: { type: [statusHistorySchema], default: [] },
     // Comprobantes de entrega subidos: solo metadatos, el archivo está en uploads/proofs
     proofs: { type: [fileSchema], default: [] },
     status: { type: String, enum: Object.values(ORDER_STATUS), default: ORDER_STATUS.CREATED },

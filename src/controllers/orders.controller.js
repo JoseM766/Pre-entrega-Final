@@ -1,5 +1,5 @@
 import * as ordersService from "../services/orders.service.js";
-import { toOrderDTO } from "../dto/order.dto.js";
+import { toOrderDTO, toTrackingDTO } from "../dto/order.dto.js";
 
 export const createOrder = async (req, res, next) => {
   try {
@@ -58,6 +58,15 @@ export const uploadProof = async (req, res, next) => {
       message: "Comprobante cargado correctamente",
       payload: toOrderDTO(order),
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getOrderTracking = async (req, res, next) => {
+  try {
+    const tracking = await ordersService.getOrderTracking({ requester: req.user, orderId: req.params.id });
+    res.status(200).json({ status: "success", payload: toTrackingDTO(tracking) });
   } catch (error) {
     next(error);
   }

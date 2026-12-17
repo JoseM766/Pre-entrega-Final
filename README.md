@@ -1,12 +1,63 @@
-# ShipNow — Pre-entrega Módulo 8: Performance, escalabilidad y Docker
+# ShipNow API
 
-ShipNow API preparada para ejecutarse de forma estable y lista para despliegue: buenas prácticas de performance, configuración por entorno validada, health check y contenedor Docker.
+API REST backend de **ShipNow**, una plataforma de gestión de envíos: usuarios con distintos roles, catálogo de productos, pedidos, entregas con repartidores, seguimiento (tracking) y carga de documentos y comprobantes.
+
+Es un proyecto de backend profesional: arquitectura por capas, manejo de errores centralizado, logging, documentación Swagger, tests funcionales, carga de archivos, preparado para producción y dockerizado.
+
+## Tecnologías
+
+| Área | Herramientas |
+|---|---|
+| Servidor | Node.js 22, Express 4 |
+| Base de datos | MongoDB, Mongoose 9 |
+| Autenticación | Passport (`local` y `jwt`), JWT en cookie `httpOnly`, bcrypt |
+| Archivos | Multer |
+| Logging | Winston |
+| Documentación | Swagger / OpenAPI 3 (`swagger-jsdoc`, `swagger-ui-express`) |
+| Testing | Mocha, Chai, Supertest |
+| Datos de prueba | `@faker-js/faker` |
+| Contenedores | Docker (multi-stage) y Docker Compose |
+
+## Arquitectura
+
+Todas las rutas siguen el flujo **Router → Controller → Service → Repository → Model**:
+
+```
+Request → Router → Controller → Service → Repository → Model (Mongoose) → MongoDB
+                       ↑             ↑
+                      DTO       errores del dominio  ──►  middleware global de errores
+```
+
+| Capa | Carpeta | Responsabilidad |
+|---|---|---|
+| Router | `src/routes` | Solo conecta la ruta con el método del controller (y sus middlewares de acceso) |
+| Controller | `src/controllers` | Único punto de entrada HTTP: lee `req`, llama al service y responde. **Nunca** importa Mongoose |
+| Service | `src/services` | Lógica de negocio y validaciones. Lanza errores del dominio |
+| Repository | `src/repositories` | **Único lugar que conoce Mongoose.** Solo busca y guarda datos |
+| Model | `src/models` | Solo esquemas (e índices) |
+| DTO | `src/dto` | Define qué campos viajan en cada respuesta (nunca la contraseña) |
+
+Otras piezas: `src/config` (entorno, base de datos, logger, Multer, Passport), `src/constants` (roles, estados, prioridades y tipos de documento: sin strings sueltos), `src/errors` (errores del dominio), `src/middlewares`, `src/mocks` (generadores de datos simulados), `src/utils`, `src/docs` (Swagger), `tests/`.
+
+```
+src/
+├── app.js · server.js            # la app Express está separada del arranque (los tests la importan sin abrir un puerto)
+├── config/                       # env.config, db.config, logger, multer.config, passport.config
+├── constants/index.js            # USER_ROLES, ORDER_STATUS, DELIVERY_STATUS, DELIVERY_PRIORITY, DOCUMENT_TYPES...
+├── controllers/ · services/ · repositories/ · models/ · dto/ · routes/
+├── errors/                       # diccionario de errores + errores personalizados del dominio
+├── middlewares/                  # auth, authorize, passport, upload, logger (http) y error (global)
+├── mocks/                        # generadores de usuarios, pedidos y entregas simulados
+├── docs/                         # Swagger: configuración + un .yaml por módulo
+└── utils/                        # hash, jwt, validators, paginación, archivos, seed
+tests/                            # un archivo por módulo + helpers y hooks de limpieza
+```
 
 ## Variables de entorno
 
-Hay un archivo modelo por entorno (los reales `.env`, `.env.test` y `.env.production` **no se suben al repo**):
+Hay un modelo por entorno (los archivos reales `.env`, `.env.test` y `.env.production` **no se suben al repo**):
 
-| Entorno | Modelo | Archivo real |
+| Entorno | Modelo (se sube) | Archivo real (no se sube) |
 |---|---|---|
 | Desarrollo | `.env.example` | `.env` |
 | Testing | `.env.test.example` | `.env.test` |
@@ -16,156 +67,171 @@ Hay un archivo modelo por entorno (los reales `.env`, `.env.test` y `.env.produc
 |---|---|---|
 | `NODE_ENV` | Sí | `development`, `production` o `test` |
 | `PORT` | Sí | Puerto de la API |
-| `MONGODB_URI` | Sí | URI de MongoDB (debe empezar con `mongodb://` o `mongodb+srv://`) |
-| `JWT_SECRET` | Sí | Secreto del JWT. **En producción, mínimo 16 caracteres** |
+| `MONGODB_URI` | Sí | URI de MongoDB (`mongodb://` o `mongodb+srv://`) |
+| `JWT_SECRET` | Sí | Secreto del JWT (en producción, mínimo 16 caracteres) |
 | `JWT_EXPIRES_IN` | No | Expiración del JWT (por defecto `1h`) |
-| `LOG_LEVEL` | No | `debug`, `http`, `info`, `warning`, `error` o `fatal`. Por defecto: `debug` en desarrollo/test, `info` en producción |
-| `SWAGGER_ENABLED` | No | `true` (por defecto) o `false` para apagar Swagger |
-| `API_BASE_URL` | No | URL pública de la API, que se muestra en Swagger (por defecto `http://localhost:PORT`) |
+| `LOG_LEVEL` | No | `debug`, `http`, `info`, `warning`, `error` o `fatal`. Por defecto: `debug` en desarrollo y `info` en producción |
+| `SWAGGER_ENABLED` | No | `true` (por defecto) o `false` |
+| `API_BASE_URL` | No | URL pública de la API que se muestra en Swagger (por defecto `http://localhost:PORT`) |
 
-La API no consume servicios externos aparte de MongoDB, por eso no hay otras URLs. No hay valores sensibles en el código.
-
-**Validación al iniciar:** si falta una variable obligatoria o alguna tiene un valor inválido (puerto no numérico, `NODE_ENV` desconocido, URI que no es de MongoDB, `LOG_LEVEL` inválido, secreto corto en producción...), la app **no arranca** y muestra un mensaje claro, por ejemplo:
+Las variables se leen **solo** en `src/config/env.config.js` y se validan al iniciar: si falta una obligatoria o alguna tiene un valor inválido, la app **no arranca** y muestra un mensaje claro:
 
 ```
 [fatal] Faltan variables de entorno obligatorias: MONGODB_URI. Revisá tu archivo .env (podés copiar .env.example).
 ```
 
-## Cómo correr la API localmente
+## Instalación y ejecución local
+
+Requisitos: Node.js 20.19 o superior y una base MongoDB (local o Atlas).
 
 ```bash
 npm install
 cp .env.example .env     # completar MONGODB_URI y JWT_SECRET
-npm run seed             # opcional: usuarios y productos de prueba
-npm run dev              # desarrollo, con reinicio automático
-npm start                # modo normal
+npm run seed             # crea usuarios y productos de prueba
+npm run dev              # desarrollo, con reinicio automático (o "npm start")
 ```
 
-## Cómo correr los tests
+La API queda en `http://localhost:8080`.
+
+**Usuarios de prueba** (creados por `npm run seed`):
+
+| Rol | Email | Contraseña |
+|---|---|---|
+| admin | `admin@shipnow.com` | `admin1234` |
+| user (cliente) | `user@shipnow.com` | `user1234` |
+| driver (repartidor) | `driver@shipnow.com` | `driver1234` |
+
+## Tests
+
+Los tests corren contra una **base de datos de testing separada** (el nombre debe contener `test`; los tests la vacían). Si no coincide, la suite se detiene sin borrar nada.
 
 ```bash
-cp .env.test.example .env.test    # con una base de datos de TEST (el nombre debe contener "test")
+cp .env.test.example .env.test     # MONGODB_URI con una base de test, por ejemplo .../shipnow_test
 npm test
 ```
 
-## Cómo acceder a Swagger
+Se ejecutan con Mocha, Chai y Supertest. Cubren usuarios, productos, pedidos, entregas, el **flujo completo de un envío** (crear, asignar, actualizar estado, comprobante y seguimiento), mocks, logger, health check, Swagger, carga de archivos, errores, el comportamiento en producción (en procesos aparte) y la coherencia del repositorio (Docker, `.gitignore`, variables). Cada test verifica el status HTTP, la estructura del body y el formato de error. Los datos se crean dentro del entorno de test y se limpian antes de cada test: no dependen del orden ni de datos previos.
 
-`http://localhost:8080/api/docs` (o el puerto configurado). Swagger está disponible en todos los entornos, incluida producción, salvo que se defina `SWAGGER_ENABLED=false`.
+## Swagger
 
-## Health check
+Documentación interactiva en **`http://localhost:8080/api/docs`**. Incluye todos los endpoints (agrupados por tag), schemas reutilizables (`User`, `Order`, `Delivery`, `FileMetadata`, `ErrorResponse`...), los bodies `multipart/form-data` de la carga de archivos y todos los errores posibles. Un test comprueba que la documentación coincide con las rutas reales.
 
-`GET /api/health` devuelve el estado de la API, el entorno, el uptime y el estado de la base de datos:
+Para probar los endpoints protegidos, ejecutá primero `POST /api/sessions/login` desde Swagger: la sesión queda en una cookie y se envía sola.
+
+## Endpoints principales
+
+| Tag | Método y ruta | Acceso | Descripción |
+|---|---|---|---|
+| Sessions | `POST /api/sessions/register` · `login` · `logout` | Público | Registro (siempre rol `user`), login y logout |
+| Sessions | `GET /api/sessions/current` | Autenticado | Usuario de la sesión |
+| Users | `GET /api/users` · `GET /api/users/:id` | admin | Listado paginado (filtro `role`) y detalle |
+| Users | `GET` / `POST /api/users/:id/documents` | El propio usuario o admin | Ver / subir documentos (archivo en el campo `document`) |
+| Products | `GET /api/products` · `GET /api/products/:id` | Público | Listado paginado (filtros, orden) y detalle |
+| Products | `POST` · `PUT /:id` · `DELETE /:id` en `/api/products` | admin | Alta, edición y baja |
+| Orders | `POST /api/orders` | user, admin | Crea un pedido (total calculado, estado `created`) |
+| Orders | `GET /api/orders` · `GET /api/orders/:id` | user, admin | Pedidos propios (el admin ve todos) |
+| Orders | `GET /api/orders/:id/tracking` | user, admin | **Seguimiento**: estado, entrega y línea de tiempo |
+| Orders | `POST /api/orders/:id/proof` | driver asignado, admin | Sube el comprobante de entrega (campo `proof`) |
+| Deliveries | `POST /api/deliveries` | admin | Asigna un pedido a un repartidor |
+| Deliveries | `GET /api/deliveries` · `GET /api/deliveries/:id` | admin, driver | Entregas (el repartidor ve solo las suyas) |
+| Deliveries | `PATCH /api/deliveries/:id/status` | admin, driver | Avanza el estado: `assigned → picked_up → in_transit → delivered` |
+| Mocks | `GET /api/mocks/users` · `orders` · `deliveries` | Solo fuera de producción | Datos simulados (no se guardan) |
+| Mocks | `POST /api/mocks/seed` · `generateData` | Solo fuera de producción | Inserta datos de prueba relacionados en MongoDB |
+| Logger | `GET /api/loggerTest` | Solo fuera de producción | Genera un log de cada nivel (herramienta de validación) |
+| Health | `GET /api/health` | Público | Estado de la API |
+
+El **estado de un pedido** lo gobierna su entrega: al asignarlo pasa a `assigned` y cada avance de la entrega se refleja en el pedido, quedando registrado con su fecha en el seguimiento.
+
+## Manejo de errores
+
+Todos los errores salen del **middleware global** con la misma estructura (los services lanzan errores del dominio; ningún controller arma respuestas de error):
 
 ```json
-{
-  "status": "ok",
-  "environment": "production",
-  "uptime": 3600,
-  "timestamp": "2026-11-21T20:00:00.000Z",
-  "database": "connected"
-}
+{ "status": "error", "error": "ORDER_NOT_FOUND", "message": "El pedido no existe" }
 ```
 
-- Responde `200` si todo está bien y `503` (`"status": "degraded"`) si no hay conexión con la base de datos, para que Docker o un balanceador lo detecten por el código HTTP.
-- **No expone información sensible:** ni la URI de la base, ni secretos, ni rutas internas, ni versiones.
+`error` es un código estable del diccionario de errores (`src/errors`): por ejemplo `USER_NOT_FOUND`, `INVALID_DELIVERY_STATUS`, `FILE_REQUIRED`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE`, `INVALID_MOCK_AMOUNT`, `UNAUTHORIZED`, `FORBIDDEN`. Fuera de producción se agrega `details` para depurar; en producción nunca se muestra información interna.
 
-## Performance
+## Carga de archivos (Multer)
 
-- **Listados paginados y filtrables:** usuarios, pedidos, entregas y productos usan `page` y `limit` (máximo **50** por página) y filtros (`role`, `status`, `category`). Valores inválidos vuelven al valor por defecto. Ningún endpoint devuelve una colección completa.
-- **Orden controlado:** el listado de productos solo permite ordenar por `name`, `price`, `stock`, `category` y `createdAt` (otro campo responde `400 INVALID_SORT`).
-- **Índices** en las colecciones que respaldan los filtros y el orden por fecha de los listados (pedidos, entregas, productos y usuarios). Las consultas usan `.lean()` y proyecciones.
-- **Carga de archivos con límites:** 5 MB por archivo, un solo archivo por petición, tipos restringidos (PDF, JPG, PNG) y errores controlados. Los archivos van a `uploads/`, que está fuera del repo.
-- **Payloads:** los bodies JSON tienen un máximo de 100 kb (más grande responde `413 PAYLOAD_TOO_LARGE`), las respuestas se comprimen con gzip, los mocks tienen un máximo de 100 por pedido y la cabecera `X-Powered-By` está desactivada.
-- **Event Loop:** no hay operaciones sincrónicas de archivos durante las peticiones (la carpeta de uploads se crea con `fs.promises`); las contraseñas se hashean con bcrypt asíncrono.
-- **Logs sin exceso:** en producción el nivel por defecto es `info` (no se registran `debug` ni `http`).
-- **Apagado ordenado:** al recibir `SIGTERM`/`SIGINT` el servidor termina las peticiones en curso y cierra la conexión a la base antes de salir.
+- Documentos de usuario (`/api/users/:id/documents`, campo `document`, `type` opcional: `user_document` o `driver_license`) y comprobantes de entrega (`/api/orders/:id/proof`, campo `proof`).
+- Se aceptan **PDF, JPG y PNG** de hasta **5 MB**, un archivo por petición. Los nombres los genera el servidor.
+- En la base se guardan **solo metadatos** (nombre original y generado, ruta, tipo MIME, tamaño, tipo de documento y fecha). Si la carga falla, el archivo se borra (no quedan archivos huérfanos).
 
-## Criterio aplicado a los endpoints internos en producción
+## Logging (Winston)
 
-| Endpoint | En producción | Por qué |
+Un logger centralizado (`src/config/logger.js`) con los niveles `debug`, `http`, `info`, `warning`, `error` y `fatal`. Registra el arranque, la conexión a MongoDB, cada petición (nivel `http`), los errores (4xx como `warning`, 5xx como `error`) y los eventos importantes (pedidos, entregas, cargas de archivos, mocks).
+
+| Entorno | Consola | `logs/error.log` | `logs/combined.log` |
+|---|---|---|---|
+| `development` | Sí, con colores | `error` y `fatal` | Todo, desde `debug` |
+| `production` | **No** | `error` y `fatal` | Desde `info` (o `LOG_LEVEL`) |
+| `test` | No (silencio) | — | — |
+
+Los archivos rotan por tamaño (10 MB, se conservan 5). La carpeta `logs/` **no se sube al repo** (solo `logs/.gitkeep`).
+
+> En producción no hay salida por consola: los logs se leen en `logs/` (en Docker, en el volumen `logs_data`). Si el proceso muere al arrancar (por ejemplo, sin base de datos), el motivo igual se imprime en stderr para verlo con `docker logs`.
+
+## Performance y producción
+
+- **Listados controlados:** usuarios, pedidos, entregas y productos usan paginación (`page`, `limit`, máximo 50) y filtros. El orden de productos solo admite campos permitidos. Hay índices que respaldan los filtros.
+- **Límites:** body JSON de hasta 100 kb (`413`), archivos de hasta 5 MB, mocks de hasta 100 por pedido, respuestas comprimidas con gzip.
+- **Sin bloqueos:** no hay operaciones sincrónicas de archivos durante las peticiones; bcrypt es asíncrono.
+- **Apagado ordenado:** ante `SIGTERM`/`SIGINT` se terminan las peticiones en curso y se cierra la base.
+- **Health check:** `GET /api/health` devuelve `status`, entorno, `uptime`, `timestamp` y estado de la base (`200`, o `503` si no hay conexión). No expone información sensible.
+
+**Criterio sobre los endpoints internos en producción:**
+
+| Endpoint | En producción | Motivo |
 |---|---|---|
-| `/api/mocks/*` | **No disponible** (`404 ROUTE_NOT_FOUND`) | Inserta datos de prueba en la base: no tiene sentido en un servidor real |
-| `/api/loggerTest` | **No disponible** (`404 ROUTE_NOT_FOUND`) | Genera logs de error y fatal a propósito y no requiere autenticación |
-| `/api/docs` (Swagger) | **Disponible** por defecto; se apaga con `SWAGGER_ENABLED=false` | La documentación no contiene secretos y es necesaria para probar el contenedor; quien no quiera exponerla la desactiva |
-| `/api/health` | **Disponible** | Lo usan el `HEALTHCHECK` de Docker y los balanceadores; no expone datos sensibles |
-
-Mocks y loggerTest dependen de `NODE_ENV`, no de una variable que se pueda activar por error.
+| `/api/mocks/*` | No disponible (`404`) | Inserta datos de prueba |
+| `/api/loggerTest` | No disponible (`404`) | Genera logs de error a propósito |
+| `/api/docs` (Swagger) | Disponible; se apaga con `SWAGGER_ENABLED=false` | No contiene secretos y sirve para probar el contenedor |
+| `/api/health` | Disponible | Lo usan Docker y los balanceadores |
 
 ## Docker
 
-**Puerto:** la API usa el **8080** por defecto (variable `PORT`). La imagen tiene `EXPOSE 8080`.
+La imagen (`Dockerfile`) es **multi-stage**: una etapa instala solo las dependencias de producción y la etapa final copia únicamente `node_modules` y `src/`. Corre con un usuario sin privilegios, define un `HEALTHCHECK` y expone el puerto **8080**. El `.dockerignore` deja afuera `node_modules`, `.env*`, `.git`, `logs`, `uploads`, `tests`, `coverage` y temporales.
 
-**Construir la imagen** (hacé antes `npm install` para que `package-lock.json` esté actualizado):
+### Con Docker Compose (recomendado)
+
+Levanta la API **y** una base MongoDB. No hace falta crear ningún archivo antes. La API no arranca hasta que MongoDB pasa su healthcheck.
+
+```bash
+docker-compose up --build        # o: docker compose up --build
+```
+
+- API: `http://localhost:8080` · health: `/api/health` · Swagger: `/api/docs`.
+- Usuarios de prueba: `docker-compose exec api npm run seed`.
+- Detener: `docker-compose down` (agregá `-v` para borrar también los volúmenes).
+- Variables opcionales (se leen del entorno o de un `.env` junto al compose): `JWT_SECRET`, `JWT_EXPIRES_IN`, `LOG_LEVEL`, `SWAGGER_ENABLED`. Si no se define `JWT_SECRET`, se usa un valor de **demostración**: en un entorno real definí el tuyo.
+
+### Solo la imagen
 
 ```bash
 docker build -t shipnow-api .
+cp .env.production.example .env.production     # completar MONGODB_URI y JWT_SECRET
+docker run -d --name shipnow-api --env-file .env.production -p 8080:8080 \
+  -v shipnow_uploads:/app/uploads -v shipnow_logs:/app/logs shipnow-api
 ```
 
-**Ejecutar el contenedor**, pasando las variables de entorno desde un archivo externo:
+Dentro del contenedor `localhost` es el propio contenedor: usá una base en la nube (Atlas) o `host.docker.internal`. Para otro puerto, cambiá `PORT` y el mapeo `-p`.
 
-```bash
-cp .env.production.example .env.production     # y completar MONGODB_URI y JWT_SECRET
-docker run -d --name shipnow-api \
-  --env-file .env.production \
-  -p 8080:8080 \
-  -v shipnow_uploads:/app/uploads \
-  -v shipnow_logs:/app/logs \
-  shipnow-api
-```
+## Logs y uploads: aclaraciones
 
-**Probar** que funciona:
+- `logs/` y `uploads/` **no se suben al repo**: en el repositorio solo existe el archivo `.gitkeep` de cada carpeta, así quedan saneadas (sin archivos de pruebas locales).
+- Los tests guardan sus archivos en `uploads/test/`, que se limpia solos antes de cada test y al terminar.
+- El sistema de archivos de un contenedor es descartable: por eso `uploads/` y `logs/` se montan como **volúmenes**. Es una solución para una sola instancia: con varias réplicas, los archivos deberían ir a un almacenamiento compartido (por ejemplo, un bucket S3).
+- Los archivos subidos **no se sirven públicamente**: solo se guarda la referencia en la base.
 
-```bash
-curl http://localhost:8080/api/health          # health check
-# Swagger:  http://localhost:8080/api/docs
-curl "http://localhost:8080/api/products"      # endpoint principal
-docker logs shipnow-api                         # logs
-docker stop shipnow-api                         # apagado ordenado
-```
+## Archivos que no deben subirse al repo
 
-Si en `.env.production` ponés `PORT=3000`, mapeá ese puerto: `-p 3000:3000`.
+`node_modules/`, `.env`, `.env.test`, `.env.production`, el contenido de `logs/` y `uploads/`, `coverage/` y archivos temporales. Todos están en `.gitignore`.
 
-**Aclaración sobre `MONGODB_URI`:** dentro del contenedor, `localhost` es el propio contenedor y no tu máquina. Usá una base en la nube (Atlas), `host.docker.internal` para un Mongo instalado en tu máquina, o la opción de abajo.
+## Datos de prueba (mocks)
 
-**Opcional, con Mongo incluido** (para probar sin Atlas):
-
-```bash
-cp .env.production.example .env.production     # completar JWT_SECRET
-docker compose up --build
-```
-
-`docker-compose.yml` levanta la API más una base MongoDB local y usa volúmenes para la base, los archivos subidos y los logs.
-
-**Qué hace el Dockerfile:** parte de `node:22-slim`; instala solo las dependencias de producción (`npm ci --omit=dev`); copia únicamente `package.json`, `package-lock.json` y `src/`; crea las carpetas `logs` y `uploads`; corre como usuario sin privilegios (`node`); define un `HEALTHCHECK` que consulta `/api/health`; e inicia con `node src/server.js` (el mismo comando que `npm start`, ejecutado directo para que Node reciba la señal de apagado de Docker).
-
-**`.dockerignore`:** deja fuera `node_modules`, `.env` y `.env.*`, `.git`, `logs`, `uploads`, `tests`, `coverage`, archivos temporales y de documentación, para que nada sensible ni innecesario entre a la imagen.
-
-## Archivos que no deben subirse al repositorio
-
-`node_modules/`, `.env`, `.env.test`, `.env.production` (contienen credenciales), `logs/` y `uploads/` (los genera la aplicación). Todos están en `.gitignore`.
-
-## Logs y uploads en contenedores
-
-- **Logs:** van a la consola (se ven con `docker logs`) y los errores (`error` y `fatal`) también a `logs/`, con rotación diaria (14 días, 10 MB por archivo). Con el volumen `shipnow_logs` sobreviven a un reinicio del contenedor.
-- **Uploads:** el sistema de archivos de un contenedor es descartable, por eso `uploads/` se monta como volumen. Es una solución para una sola instancia: si la API se escala a varias réplicas, los archivos deberían ir a un almacenamiento compartido (por ejemplo un bucket S3), no al disco local.
+Fuera de producción, `/api/mocks` genera usuarios, repartidores, pedidos y entregas simulados, consistentes con los modelos y las constantes del proyecto, y puede insertarlos relacionados en la base (`POST /api/mocks/generateData` con `{ "users": 5, "drivers": 3, "orders": 20, "deliveries": 8 }`). Validan cantidades (0 a 100) y responden con el formato de error estándar.
 
 ## Dependencias
 
-Se actualizaron las dependencias con `npm audit fix` y `bcrypt` a la versión 6 (que ya incluye sus binarios). Quedan 3 avisos de severidad moderada en dependencias internas de `swagger-jsdoc` (`glob` y `minimatch`), que solo leen los archivos `.yaml` propios al arrancar y no reciben datos de usuarios.
-
-## Archivos de esta entrega
-
-```
-Dockerfile · .dockerignore · docker-compose.yml
-.env.example · .env.production.example
-src/
-├── config/env.config.js         # variables por entorno y validación al iniciar
-├── services/health.service.js · controllers/health.controller.js · routes/health.router.js
-├── utils/pagination.js          # paginación común
-├── models/                      # índices
-├── app.js · server.js           # endpoints internos según entorno, compresión, apagado ordenado
-└── docs/                        # Swagger actualizado
-tests/
-├── production.test.js           # comportamiento en producción y validación de variables
-└── performance.test.js          # paginación, índices, compresión, límites
-```
+`npm audit` queda con 3 avisos de severidad moderada, dentro de las dependencias internas de `swagger-jsdoc` (`glob` y `minimatch`), que solo leen los archivos `.yaml` propios al arrancar y no reciben datos de usuarios.

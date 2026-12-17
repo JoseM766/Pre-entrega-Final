@@ -1,7 +1,21 @@
+# Dependencias
 node_modules/
+
+# Variables de entorno reales (los modelos .example sí se suben)
 .env
-*.txt
-*.log
-logs/
 .env.test
-uploads/
+.env.production
+
+# Datos que genera la aplicación: logs y archivos subidos.
+# Las carpetas quedan en el repo (vacías, con .gitkeep) pero sin su contenido.
+logs/*
+!logs/.gitkeep
+uploads/*
+!uploads/.gitkeep
+*.log
+
+# Cobertura de tests y temporales
+coverage/
+.nyc_output/
+*.tmp
+*.txt

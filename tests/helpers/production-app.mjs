@@ -33,6 +33,13 @@ console.log(
         devTools: config.features.devTools,
         swagger: config.features.swagger,
         apiBaseUrl: config.apiBaseUrl,
+        transports: logger.transports.map((t) => ({
+          type: t.constructor.name,
+          file: t.filename ?? null,
+          level: t.level ?? null,
+          maxsize: t.maxsize ?? null,
+          maxFiles: t.maxFiles ?? null,
+        })),
       },
     })
 );

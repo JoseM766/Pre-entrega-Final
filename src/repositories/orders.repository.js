@@ -31,7 +31,10 @@ export const findOrders = async ({ filter, skip, limit }) => {
 
 export const updateOrderStatusById = async (id, status) => {
   if (!isValidId(id)) return null;
-  return Order.findByIdAndUpdate(id, { status }, { new: true }).select(DEFAULT_PROJECTION).lean();
+  // Cambia el estado y deja constancia en el historial (así el seguimiento siempre está al día).
+  return Order.findByIdAndUpdate(id, { $set: { status }, $push: { history: { status, at: new Date() } } }, { new: true })
+    .select(DEFAULT_PROJECTION)
+    .lean();
 };
 
 // Agrega los metadatos de un comprobante al pedido y devuelve el pedido actualizado.

@@ -39,6 +39,7 @@ export const createOrder = async ({ customerId, items, deliveryAddress, priority
     deliveryAddress,
     total,
     status: ORDER_STATUS.CREATED,
+    history: [{ status: ORDER_STATUS.CREATED, at: new Date() }],
     priority: finalPriority,
   });
 
@@ -80,6 +81,15 @@ export const getOrderById = async ({ requester, orderId }) => {
   }
 
   return order;
+};
+
+// --- Seguimiento (tracking) de un pedido: estado actual, entrega asociada y línea de tiempo ---
+// Mismas reglas de acceso que el detalle: el admin ve cualquiera; un cliente solo los suyos.
+export const getOrderTracking = async ({ requester, orderId }) => {
+  const order = await getOrderById({ requester, orderId });
+  const delivery = await deliveriesRepository.findDeliveryByOrderId(orderId);
+
+  return { order, delivery };
 };
 
 // --- Subir un comprobante de entrega al pedido ---

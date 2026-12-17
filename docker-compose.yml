@@ -1,30 +1,45 @@
-# OPCIONAL: levanta la API junto con una base MongoDB local, para probar sin necesitar Atlas.
+# Levanta la API y una base MongoDB local. No hace falta crear ningún archivo antes:
 #
-#   1) cp .env.production.example .env.production   (y completar JWT_SECRET)
-#   2) docker compose up --build
+#   docker-compose up --build        (o "docker compose up --build")
 #
-# La API queda en http://localhost:8080 (health: /api/health, Swagger: /api/docs).
+# La API queda en http://localhost:8080  ->  health: /api/health  ·  Swagger: /api/docs
+#
+# La API NO arranca hasta que MongoDB está listo (healthcheck de "mongo" + depends_on con service_healthy).
+# Variables opcionales (se leen del entorno o de un archivo ".env" junto a este archivo):
+#   JWT_SECRET, JWT_EXPIRES_IN, LOG_LEVEL, SWAGGER_ENABLED
 services:
   mongo:
     image: mongo:7
     restart: unless-stopped
     volumes:
       - mongo_data:/data/db
+    healthcheck:
+      # "ping" a MongoDB: sale con código 0 cuando la base ya acepta conexiones
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok ? process.exit(0) : process.exit(1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   api:
     build: .
     restart: unless-stopped
     depends_on:
-      - mongo
+      mongo:
+        condition: service_healthy
     ports:
       - "8080:8080"
-    env_file:
-      - .env.production
     environment:
-      # Usa la base del servicio "mongo" de este compose (pisa el MONGODB_URI del archivo .env.production)
+      NODE_ENV: production
+      PORT: 8080
       MONGODB_URI: mongodb://mongo:27017/shipnow
+      # Valor de DEMOSTRACIÓN para poder probar localmente. En un entorno real definí tu propio JWT_SECRET.
+      JWT_SECRET: ${JWT_SECRET:-shipnow-demo-secret-solo-para-pruebas-locales}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     volumes:
-      # Los archivos subidos y los logs viven en volúmenes: el sistema de archivos del contenedor es descartable
+      # El sistema de archivos del contenedor es descartable: los archivos subidos y los logs viven en volúmenes
       - uploads_data:/app/uploads
       - logs_data:/app/logs
 

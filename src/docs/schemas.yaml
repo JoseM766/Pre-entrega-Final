@@ -548,3 +548,53 @@ components:
           - connected
           - disconnected
           example: connected
+    TrackingEvent:
+      type: object
+      description: Un cambio de estado del pedido y cuándo ocurrió
+      properties:
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        at:
+          type: string
+          format: date-time
+          example: '2026-11-18T20:15:00.000Z'
+    OrderTracking:
+      type: object
+      description: 'Seguimiento de un pedido: estado actual, entrega asociada (si ya fue asignada) y línea de tiempo.
+        De la entrega solo se muestra el id y el estado (no el repartidor).'
+      properties:
+        orderId:
+          type: string
+          description: Id del pedido
+          example: 665f1c2e8f1b2a0012a4b3c1
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        priority:
+          $ref: '#/components/schemas/DeliveryPriority'
+        deliveryAddress:
+          type: string
+          example: Av. Maipú 1234, Olivos
+        delivery:
+          type: object
+          nullable: true
+          description: null mientras el pedido no tenga una entrega asignada
+          properties:
+            id:
+              type: string
+              description: ObjectId de MongoDB
+              example: 665f1c2e8f1b2a0012a4b3c1
+            status:
+              $ref: '#/components/schemas/DeliveryStatus'
+        history:
+          type: array
+          description: Del más viejo al más nuevo
+          items:
+            $ref: '#/components/schemas/TrackingEvent'
+    OrderTrackingResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        payload:
+          $ref: '#/components/schemas/OrderTracking'

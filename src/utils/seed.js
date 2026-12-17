@@ -5,7 +5,7 @@
 // role: USER (a propósito, por seguridad). Este script sí puede asignar
 // cualquier rol porque corre del lado del servidor, no expuesto por HTTP.
 
-import { logger } from "../config/logger.js";
+import { logger, enableConsoleOutput } from "../config/logger.js";
 import { connectDB, disconnectDB } from "../config/db.config.js";
 import * as usersRepository from "../repositories/users.repository.js";
 import * as productsRepository from "../repositories/products.repository.js";
@@ -41,6 +41,9 @@ const TEST_PRODUCTS = [
   { name: "Caja grande 50x40", description: "Caja de cartón reforzado para envíos grandes", category: "embalaje", price: 980, stock: 60 },
   { name: "Cinta de embalar", description: "Rollo de cinta de 48mm x 100m", category: "insumos", price: 320, stock: 0 },
 ];
+
+// El seed es un comando: muestra su salida en la consola en cualquier entorno (también dentro de Docker).
+enableConsoleOutput();
 
 const seed = async () => {
   try {
